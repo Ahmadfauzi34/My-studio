@@ -64,6 +64,8 @@
     errorText: '',
     uxFyProp: '',
     uxAaProp: '',
+    toolCls: null,
+    codeExecToolIdx: null,
   };
 
   let hookScanTimer = null;
@@ -344,6 +346,26 @@
           typeof fn.prototype.setApiKey === 'function' && typeof fn.prototype.getModel === 'function' &&
           typeof fn.prototype.setPrompt !== 'function') {
         state.reqCls = fn;
+      }
+      if (!state.toolCls && fn.prototype && (
+        typeof fn.prototype.setGoogleSearch === 'function' ||
+        typeof fn.prototype.setCodeExecution === 'function'
+      )) {
+        state.toolCls = fn;
+        try {
+          const extractFieldIdx = (mFn) => {
+            if (typeof mFn !== 'function') return null;
+            const m = Function.prototype.toString.call(mFn).match(/\(\s*this\s*,\s*(\d+)\s*[,)]/);
+            return m ? Number(m[1]) : null;
+          };
+          const gIdx = extractFieldIdx(fn.prototype.setGoogleSearch);
+          const uIdx = extractFieldIdx(fn.prototype.setUrlContext);
+          const cIdx = extractFieldIdx(fn.prototype.setCodeExecution);
+          const offset = Number.isFinite(gIdx) ? (gIdx - 3) : (Number.isFinite(uIdx) ? (uIdx - 7) : 1);
+          if (Number.isFinite(cIdx) && cIdx - offset >= 0) {
+            state.codeExecToolIdx = cIdx - offset;
+          }
+        } catch (_) {}
       }
       if (!state.fyCls && fn.prototype && typeof fn.prototype.generateContent === 'function' && typeof fn.prototype.getModel === 'function') {
         try {
@@ -2194,12 +2216,21 @@
 
       const isGemma = /^models\/gemma/i.test(String(usedModelId || ''));
       const runPrefs = Z.db.store.prefs;
-      const tools = [];
-      if (!isGemma && runPrefs.useCodeExecution) tools.push([null, null, []]);
-      if (!isGemma && runPrefs.useGoogleSearch) tools.push([null, null, null, []]);
-      if (runPrefs.useUrlContext) tools.push([null, null, null, null, null, null, null, []]);
+      const codeExecIdx = Number.isInteger(state.codeExecToolIdx) ? state.codeExecToolIdx : 2;
+      const hasSearchOrUrl = Boolean((!isGemma && runPrefs.useGoogleSearch) || runPrefs.useUrlContext);
+      const buildToolsPayload = (withCodeExec) => {
+        const list = [];
+        if (withCodeExec) {
+          const ceTool = new Array(codeExecIdx).fill(null);
+          ceTool.push([]);
+          list.push(ceTool);
+        }
+        if (!isGemma && runPrefs.useGoogleSearch) list.push([null, null, null, []]);
+        if (runPrefs.useUrlContext) list.push([null, null, null, null, null, null, null, []]);
+        return list;
+      };
       let reqCtx = null;
-      if (tools.length > 0) {
+      if (hasSearchOrUrl) {
         let tz = 'UTC';
         try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (_) {}
         reqCtx = [[null, null, tz], null, true];
@@ -2300,13 +2331,14 @@
           }
         };
 
-        const attemptRpc = async () => {
+        const attemptRpc = async (withCodeExec = false) => {
           const aaReady = getAaReadyPromise(state.aa);
           if (aaReady) await aaReady;
+          const activeTools = buildToolsPayload(withCodeExec);
           const buildReq = (tok) => new state.reqCls(
-            tools.length > 0
-              ? [usedModelId, jobContents, safety, genCfg, tok, sysPart, tools, null, null, null, true, null, null, reqCtx]
-              : [usedModelId, jobContents, safety, genCfg, tok, sysPart, [], null, null, null, true]
+            reqCtx
+              ? [usedModelId, jobContents, safety, genCfg, tok, sysPart, activeTools, null, null, null, true, null, null, reqCtx]
+              : [usedModelId, jobContents, safety, genCfg, tok, sysPart, activeTools, null, null, null, true]
           );
           const req1 = buildReq(null);
           const hash = await state.zaFn(req1);
@@ -2419,14 +2451,31 @@
         };
 
         try {
+          let tryCodeExec = Boolean(!isGemma && runPrefs.useCodeExecution);
           for (let attempt = 0; attempt < 3; attempt++) {
             try {
-              await attemptRpc();
+              await attemptRpc(tryCodeExec);
               break;
             } catch (err1) {
               if (masterJob.cancelled || sj.cancelled) break;
               const s1 = String(err1?.message || err1);
               const isPerm = s1.includes('403') || s1.includes('permission');
+              const isCodeExec400 = tryCodeExec && (s1.includes('400') || err1?.status === 400 || err1?.code === 3);
+              if (isCodeExec400 && attempt < 2) {
+                tryCodeExec = false;
+                state.statusTone = 'wait';
+                state.statusText = 'Code Execution unavailable on model — retrying...';
+                Z.emit('rpc:status');
+                modelMsg.text = '';
+                modelMsg.thought = '';
+                delete modelMsg.attachments;
+                delete modelMsg.groundingData;
+                streamFeedback.finishReason = 0;
+                streamFeedback.finishMessage = '';
+                streamFeedback.ratings = [];
+                delete modelMsg.thoughtTokenCount;
+                continue;
+              }
               if (isPerm && attempt < 2) {
                 state.statusTone = 'wait';
                 state.statusText = `Warming up WAA — retrying (${attempt + 1}/2)...`;
