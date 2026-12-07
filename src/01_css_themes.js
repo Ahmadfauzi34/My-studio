@@ -1630,20 +1630,25 @@
         .zs-tts-dir-body[data-mob-tab="editor"] .zs-tts-dir-left { display: none; }
       }
 
+      .zs-side-mob-close { display: none; margin-left: 2px; flex-shrink: 0; }
       @media (max-width: 768px) {
         #__zero_root { height: 100dvh; }
+        .zs-side-mob-close { display: inline-flex; }
         .zs-topbar {
-          gap: 6px;
+          gap: 5px;
           padding: 6px 8px;
           overflow-x: auto;
           scrollbar-width: none;
         }
         .zs-topbar::-webkit-scrollbar { display: none; }
+        .zs-brand-text { display: none; }
+        .zs-acct-btn { max-width: 112px; padding: 0 6px 0 4px; gap: 4px; }
+        .zs-acct-lbl { max-width: 58px; }
         .zs-title-wrap {
-          flex: 1 1 120px;
+          flex: 1 1 56px;
           width: auto;
-          min-width: 110px;
-          max-width: 180px;
+          min-width: 56px;
+          max-width: none;
         }
         .zs-brand-badge,
         .zs-status-pill { display: none; }

@@ -7166,7 +7166,7 @@
     const prefs = Z.db.store.prefs;
     const isMobRender = typeof window !== 'undefined' && window.innerWidth <= 768;
     if (isMobRender && !uiRefs._mobInitApplied) {
-      uiRefs._mobInitApplied = true;
+      if (Z.db?.store?.ready) uiRefs._mobInitApplied = true;
       prefs.leftCollapsed = true;
       prefs.rightCollapsed = true;
     }
@@ -7735,7 +7735,18 @@
             type: 'button',
             className: 'zs-pill-btn',
             onClick: () => createNewChatHelper(null),
-          }, makeSvg(ICONS.add, 15), 'New')
+          }, makeSvg(ICONS.add, 15), 'New'),
+          h('button', {
+            type: 'button',
+            className: 'zs-icon-sm-btn zs-side-mob-close',
+            title: 'Close chats panel',
+            onClick: () => {
+              store.prefs.leftCollapsed = true;
+              Z.db.markPrefsDirty(true);
+              uiRefs.leftSide.classList.add('collapsed');
+              Z.themes?.syncBgFocusLayout?.();
+            },
+          }, makeSvg(ICONS.close, 15))
         )
       ),
       searchWrapEl,
@@ -8575,7 +8586,19 @@
         runSettingsArrow,
         h('span', { className: 'zs-side-title', textContent: 'Run settings' })
       ),
-      runSettingsBadges
+      runSettingsBadges,
+      h('button', {
+        type: 'button',
+        className: 'zs-icon-sm-btn zs-side-mob-close',
+        title: 'Close settings & prompts panel',
+        onClick: (e) => {
+          e.stopPropagation();
+          store.prefs.rightCollapsed = true;
+          Z.db.markPrefsDirty(true);
+          uiRefs.rightSide.classList.add('collapsed');
+          Z.themes?.syncBgFocusLayout?.();
+        },
+      }, makeSvg(ICONS.close, 15))
     );
     syncRunSettingsCollapsed();
 
@@ -8761,6 +8784,20 @@
         if (hadCh) renderChatsList();
         if (hadPr) renderPromptsList();
       }
+      if (typeof window !== 'undefined' && window.innerWidth <= 768 && !document.querySelector('.zs-prompt-modal-backdrop, .zs-confirm-backdrop')) {
+        if (!leftSide.classList.contains('collapsed') && !leftSide.contains(e.target) && !leftToggleBtn.contains(e.target)) {
+          store.prefs.leftCollapsed = true;
+          Z.db.markPrefsDirty(true);
+          leftSide.classList.add('collapsed');
+          Z.themes?.syncBgFocusLayout?.();
+        }
+        if (!rightSide.classList.contains('collapsed') && !rightSide.contains(e.target) && !rightToggleBtn.contains(e.target)) {
+          store.prefs.rightCollapsed = true;
+          Z.db.markPrefsDirty(true);
+          rightSide.classList.add('collapsed');
+          Z.themes?.syncBgFocusLayout?.();
+        }
+      }
     });
 
     const sidePreview = h('div', { className: 'zs-side-preview' });
@@ -8782,7 +8819,7 @@
         className: 'zs-brand-btn',
         title: 'IndexedDB Storage & Media Manager',
         onClick: () => openStorageManagerModal(),
-      }, h('span', { className: 'zs-brand' }, makeSvg(ICONS.spark, 17), 'Remake for AI Studio')),
+      }, h('span', { className: 'zs-brand' }, makeSvg(ICONS.spark, 17), h('span', { className: 'zs-brand-text', textContent: 'Remake for AI Studio' }))),
       acctWrap,
       titleWrap,
       hdrTokBtn,
