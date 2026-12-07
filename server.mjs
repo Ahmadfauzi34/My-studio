@@ -84,8 +84,12 @@ function renderIndexHtml() {
   <div class="card">
     <h2>Built Userscript</h2>
     <p>Output: <code>dist/Remake_for_AI_Studio.user.js</code> (${sizeKb} KB, ${modules.length - 1} modules)</p>
-    <p><a class="btn" href="/Remake_for_AI_Studio.user.js">Install / Download Remake_for_AI_Studio.user.js</a></p>
-    <p><small>In Tampermonkey (PC or Lemur Browser on Android), open the link above or import <code>dist/Remake_for_AI_Studio.user.js</code>.</small></p>
+    <p>
+      <a class="btn" href="/Remake_for_AI_Studio.user.js">Install / Download Remake_for_AI_Studio.user.js</a>
+      <a class="btn" style="background:#0f766e;margin-left:8px;" href="/preview">Buka Preview UI Sandbox</a>
+    </p>
+    <p><small>GitHub Release URL (untuk ditempel di <strong>Tampermonkey → Utilitas → Import from URL</strong>):</small><br />
+    <code>https://github.com/Ahmadfauzi34/My-studio/releases/latest/download/Remake_for_AI_Studio.user.js</code></p>
   </div>
 
   <div class="card">
@@ -98,6 +102,225 @@ function renderIndexHtml() {
 </html>`;
 }
 
+function renderPreviewHtml() {
+  const scriptTags = getModuleFiles()
+    .filter((f) => /^\d{2}_.*\.js$/.test(f))
+    .map((f) => `  <script src="/preview/src/${encodeURIComponent(f)}"></script>`)
+    .join('\n');
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Preview UI Sandbox — Remake for AI Studio</title>
+</head>
+<body>
+${scriptTags}
+  <script>
+  (() => {
+    const Z = window.__aisZero;
+    if (!Z) return;
+
+    const DEMO_MODELS = [
+      {
+        id: 'models/gemini-2.5-pro',
+        name: 'Gemini 2.5 Pro',
+        defaultTemp: 1,
+        defaultTopP: 0.95,
+        thinkingLevels: [1, 2, 3],
+        defaultThinkingLevel: 2,
+      },
+      {
+        id: 'models/gemini-2.5-flash',
+        name: 'Gemini 2.5 Flash',
+        defaultTemp: 1,
+        defaultTopP: 0.95,
+        thinkingLevels: [6, 4, 1, 2, 3],
+        defaultThinkingLevel: 2,
+      },
+      {
+        id: 'models/gemini-2.0-flash',
+        name: 'Gemini 2.0 Flash',
+        defaultTemp: 1,
+        defaultTopP: 0.95,
+        thinkingLevels: [],
+        defaultThinkingLevel: null,
+      },
+    ];
+
+    function applySandboxRpcState() {
+      if (!Z.rpc?.state) return;
+      const st = Z.rpc.state;
+      st.models = DEMO_MODELS.slice();
+      st.imageModels = [DEMO_MODELS[1]];
+      st.ttsModels = [{ id: 'models/gemini-2.5-flash-preview-tts', name: 'Gemini 2.5 Flash TTS' }];
+      st.modelsFetched = true;
+      st.waaReady = true;
+      st.siteWiped = true;
+      st.errorText = '';
+      st.statusTone = 'ok';
+      st.statusText = 'Preview Sandbox (Offline Demo)';
+      st.accountInfo = { email: 'preview@sandbox.local', uIndex: '0', avatarUrl: '' };
+
+      if (Z.db?.store?.prefs && !DEMO_MODELS.some((m) => m.id === Z.db.store.prefs.modelId)) {
+        Z.db.store.prefs.modelId = DEMO_MODELS[0].id;
+      }
+
+      Z.emit('models:loaded', st.models);
+      Z.emit('account:updated', st.accountInfo);
+      Z.emit('rpc:status');
+    }
+
+    function seedSampleConversation() {
+      if (!Z.db?.store?.ready) return;
+      const chat = Z.db.getActiveChat?.();
+      if (!chat) return;
+      const msgs = Z.db.getActiveMessages?.() || [];
+      if (msgs.length > 0) return;
+
+      const uid = Z.dom?.uid || ((p) => p + '_' + Math.random().toString(36).slice(2, 8));
+      const now = Date.now();
+      chat.title = 'Preview Sandbox — Remake UI';
+      const sample = [
+        {
+          id: uid('msg'),
+          role: 'user',
+          text: 'Tampilkan contoh respons Markdown, blok kode, dan panel pemikiran untuk preview tampilan modular.',
+          timestamp: now - 4000,
+        },
+        {
+          id: uid('msg'),
+          role: 'model',
+          thought: 'Memeriksa komponen UI modular: Turn Cards, Markdown renderer, syntax highlighter, Theme Studio, dan Minimap.',
+          text: [
+            '### Preview UI Modular Aktif',
+            '',
+            'Seluruh **15 modul** dari \\x60src/\\x60 dimuat langsung ke halaman sandbox ini:',
+            '',
+            '- **Theme Studio & Preset**: Coba tombol palet tema di sidebar/header untuk mengganti tema secara langsung.',
+            '- **Markdown & Code Blocks**: Blok kode di bawah dirender oleh \\x6004_markdown.js\\x60.',
+            '- **Composer Demo**: Anda bisa mengetik pesan lalu tekan **Send** untuk simulasi streaming.',
+            '',
+            '\\x60\\x60\\x60javascript',
+            'export function helloModularStudio(name = "AI Studio") {',
+            '  return "Remake modular berjalan di " + name;',
+            '}',
+            '\\x60\\x60\\x60',
+          ].join('\\n'),
+          modelId: DEMO_MODELS[0].id,
+          modelName: DEMO_MODELS[0].name,
+          timestamp: now - 2000,
+          isStreaming: false,
+        },
+      ];
+      Z.db.store.bodies.set(chat.id, sample);
+      chat.messageCount = sample.length;
+      chat.updatedAt = now;
+      Z.db.markChatDirty?.(chat.id);
+      Z.emit('chats:indexed');
+      Z.emit('chat:render');
+      Z.emit('ui:renderAll');
+    }
+
+    if (Z.rpc) {
+      const activeTimers = new Map();
+      Z.rpc.fetchModels = async () => applySandboxRpcState();
+      Z.rpc.stopGeneration = (chatId) => {
+        const cid = chatId || Z.db?.getActiveChat?.()?.id;
+        if (!cid) return;
+        const timer = activeTimers.get(cid);
+        if (timer) {
+          clearInterval(timer);
+          activeTimers.delete(cid);
+        }
+        Z.rpc.state.activeStreams?.delete(cid);
+        Z.emit('rpc:generating', { chatId: cid, generating: false, cancelled: true });
+        Z.emit('chat:render');
+      };
+      Z.rpc.runGeneration = async () => {
+        if (!Z.db?.store?.ready) await Z.db.initDb();
+        const chat = Z.db.getActiveChat?.();
+        if (!chat) return;
+        const cid = chat.id;
+        const ta = Z.uiRefs?.composerTa;
+        const draft = String(ta?.value ?? Z.db.getChatDraft?.(cid) ?? '').trim();
+        if (!draft) return;
+
+        const uid = Z.dom?.uid || ((p) => p + '_' + Math.random().toString(36).slice(2, 8));
+        const messages = await Z.db.loadChatBody(cid);
+        const userMsg = { id: uid('msg'), role: 'user', text: draft, timestamp: Date.now() };
+        messages.push(userMsg);
+
+        if (ta) {
+          ta.value = '';
+          Z.dom?.autoResize?.(ta, 18, 210);
+        }
+        Z.db.setChatDraft?.(cid, '', false);
+
+        const modelId = Z.db.store.prefs.modelId || DEMO_MODELS[0].id;
+        const modelName = Z.rpc.getModelDisplayName?.(modelId) || 'Gemini 2.5 Pro';
+        const modelMsg = {
+          id: uid('msg'),
+          role: 'model',
+          thought: 'Menjalankan simulasi respons di mode Preview Sandbox lokal...',
+          text: '',
+          modelId,
+          modelName,
+          timestamp: Date.now(),
+          isStreaming: true,
+        };
+        messages.push(modelMsg);
+        chat.messageCount = messages.length;
+        chat.updatedAt = Date.now();
+        Z.db.markChatDirty?.(cid);
+
+        Z.rpc.state.activeStreams.set(cid, { chatId: cid, modelMsg, cancelled: false });
+        Z.emit('rpc:generating', { chatId: cid, generating: true });
+        Z.emit('chat:render');
+
+        const reply = [
+          'Ini adalah **simulasi streaming** dari mode **Preview Sandbox** untuk pesan Anda:',
+          '',
+          '> ' + draft.replace(/\\n/g, '\\n> '),
+          '',
+          'Semua tampilan kartu, tema, tombol aksi, dan penyimpanan lokal IndexedDB berasal langsung dari modul di \\x60src/\\x60.',
+        ].join('\\n');
+
+        let idx = 0;
+        const timer = setInterval(() => {
+          idx = Math.min(reply.length, idx + 8);
+          modelMsg.text = reply.slice(0, idx);
+          if (idx >= reply.length) {
+            clearInterval(timer);
+            activeTimers.delete(cid);
+            modelMsg.isStreaming = false;
+            Z.rpc.state.activeStreams.delete(cid);
+            Z.db.markChatDirty?.(cid);
+            Z.emit('rpc:generating', { chatId: cid, generating: false });
+          }
+          Z.emit('chat:render');
+        }, 35);
+        activeTimers.set(cid, timer);
+      };
+    }
+
+    applySandboxRpcState();
+    if (Z.db?.store?.ready) {
+      seedSampleConversation();
+      applySandboxRpcState();
+    } else {
+      Z.on('db:ready', () => {
+        applySandboxRpcState();
+        seedSampleConversation();
+      });
+    }
+  })();
+  </script>
+</body>
+</html>`;
+}
+
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || '/').split('?')[0];
 
@@ -106,6 +329,40 @@ const server = http.createServer((req, res) => {
     const html = renderIndexHtml();
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end(html);
+    return;
+  }
+
+  if (urlPath === '/preview' || urlPath === '/preview/') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(renderPreviewHtml());
+    return;
+  }
+
+  if (urlPath.startsWith('/preview/src/')) {
+    const fileName = decodeURIComponent(urlPath.slice('/preview/src/'.length));
+    if (!fileName || fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Invalid module path');
+      return;
+    }
+    const targetPath = path.join(srcDir, fileName);
+    if (!fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Module not found');
+      return;
+    }
+    fs.readFile(targetPath, 'utf8', (err, data) => {
+      if (err) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Failed to read module');
+        return;
+      }
+      const patched = fileName === '00_core.js'
+        ? data.replace('try { if (window.top !== window.self) return; } catch (_) { return; }', '/* preview sandbox iframe allowed */')
+        : data;
+      res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8' });
+      res.end(patched);
+    });
     return;
   }
 

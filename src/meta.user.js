@@ -6,10 +6,10 @@
 // @author       WyccStreams aka Alex(GoD) aka darthalex2014
 // @copyright    2026, WyccStreams aka Alex(GoD) aka darthalex2014
 // @license      PolyForm-Noncommercial-1.0.0
-// @homepageURL  https://github.com/darthalex2014/Remake-For-Ai-Studio
-// @supportURL   https://github.com/darthalex2014/Remake-For-Ai-Studio/issues
-// @downloadURL  https://raw.githubusercontent.com/darthalex2014/Remake-For-Ai-Studio/main/Remake_for_AI_Studio.user.js
-// @updateURL    https://raw.githubusercontent.com/darthalex2014/Remake-For-Ai-Studio/main/Remake_for_AI_Studio.user.js
+// @homepageURL  https://github.com/Ahmadfauzi34/My-studio
+// @supportURL   https://github.com/Ahmadfauzi34/My-studio/issues
+// @downloadURL  https://github.com/Ahmadfauzi34/My-studio/releases/latest/download/Remake_for_AI_Studio.user.js
+// @updateURL    https://github.com/Ahmadfauzi34/My-studio/releases/latest/download/Remake_for_AI_Studio.user.js
 // @match        https://aistudio.google.com/*
 // @noframes
 // @run-at       document-start

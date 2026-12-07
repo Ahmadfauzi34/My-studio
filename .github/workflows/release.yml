@@ -1,0 +1,51 @@
+name: Release Userscript
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag rilis (kosongkan untuk memakai versi dari package.json, mis. v2.0.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build and verify userscript
+        run: |
+          npm run build
+          npm run check
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+            if [ -z "$TAG" ]; then
+              TAG="v$(node -p "JSON.parse(require('fs').readFileSync('package.json','utf8')).version")"
+            fi
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/Remake_for_AI_Studio.user.js --clobber
+          else
+            gh release create "$TAG" dist/Remake_for_AI_Studio.user.js \
+              --title "Remake for AI Studio $TAG" \
+              --generate-notes
+          fi

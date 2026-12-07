@@ -2,23 +2,28 @@
 
 Proyek ini memecah `Remake_for_AI_Studio.user.js` menjadi modul-modul terpisah agar lebih mudah dikembangkan dan dirawat, namun tetap menghasilkan 1 file `.user.js` yang kompatibel penuh dengan Tampermonkey (termasuk Lemur Browser di Android).
 
+## Pasang via Tampermonkey (Import from URL)
+Tempelkan URL rilis terbaru berikut ke menu **Tampermonkey → Utilitas → Import from URL → Pasang**:
+
+```text
+https://github.com/Ahmadfauzi34/My-studio/releases/latest/download/Remake_for_AI_Studio.user.js
+```
+
 ## Struktur Folder
-- `src/meta.user.js` — Header metadata Tampermonkey & lisensi.
+- `src/meta.user.js` — Header metadata Tampermonkey (`@downloadURL` & `@updateURL` mengarah ke GitHub Releases) & lisensi.
 - `src/00_core.js` s.d. `src/14_speech_tts.js` — 15 modul terpisah sesuai urutan eksekusi.
 - `build.mjs` — Script build Node.js (tanpa dependency eksternal) untuk menggabungkan semua modul dan mengecek sintaks.
 - `server.mjs` — Server lokal (`port 3000`) untuk pratinjau modul dan instalasi/rebuild otomatis `.user.js`.
-- `dist/Remake_for_AI_Studio.user.js` — Hasil build siap pasang ke Tampermonkey.
+- `dist/Remake_for_AI_Studio.user.js` — Hasil build siap rilis & pasang ke Tampermonkey.
+- `.github/workflows/release.yml` — GitHub Actions otomatis untuk membangun dan melampirkan `Remake_for_AI_Studio.user.js` ke GitHub Release.
 
-## Cara Build & Jalankan
-Pastikan Node.js (v18+) terpasang, lalu jalankan:
-```bash
-npm run build
-```
-Untuk menjalankan server pengembangan lokal (rebuild otomatis saat modul di `src/` berubah):
-```bash
-npm run dev
-```
-
-## Cara Pasang di Tampermonkey (PC / Lemur Browser Android)
-1. Buka **Tampermonkey → Utilitas → Impor → Pilih File** dan pilih `dist/Remake_for_AI_Studio.user.js`, atau buka langsung tautan `/Remake_for_AI_Studio.user.js` dari server lokal.
-2. Untuk update otomatis via GitHub, arahkan `@updateURL` dan `@downloadURL` di `src/meta.user.js` ke URL Raw GitHub file `dist/Remake_for_AI_Studio.user.js` Anda.
+## Cara Build & Rilis ke GitHub
+1. Build lokal & cek sintaks:
+   ```bash
+   npm run build
+   npm run check
+   ```
+2. Rilis otomatis via GitHub Actions:
+   - Push tag versi (misalnya `git tag v2.0.0 && git push origin v2.0.0`), **atau**
+   - Jalankan workflow **Release Userscript** secara manual dari tab **Actions** di GitHub.
+3. Rilis manual: buat Release baru di GitHub lalu unggah file `dist/Remake_for_AI_Studio.user.js` sebagai asset (nama file harus persis `Remake_for_AI_Studio.user.js`).
