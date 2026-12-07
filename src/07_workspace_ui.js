@@ -811,6 +811,7 @@
     const isGemma = /^models\/gemma/i.test(String(prefs.modelId || ''));
     const searchOn = !isGemma && Boolean(prefs.useGoogleSearch);
     const urlOn = Boolean(prefs.useUrlContext);
+    const codeOn = !isGemma && Boolean(prefs.useCodeExecution);
     const drvOn = Boolean(prefs.uploadMediaToDrive);
 
     uiRefs.searchToolCtrl.input.disabled = isGemma;
@@ -821,6 +822,14 @@
 
     uiRefs.urlToolCtrl.input.checked = urlOn;
     uiRefs.urlToolCtrl.row.classList.toggle('is-on', urlOn);
+
+    if (uiRefs.codeExecToolCtrl) {
+      uiRefs.codeExecToolCtrl.input.disabled = isGemma;
+      uiRefs.codeExecToolCtrl.input.checked = codeOn;
+      uiRefs.codeExecToolCtrl.row.classList.toggle('is-disabled', isGemma);
+      uiRefs.codeExecToolCtrl.row.classList.toggle('is-on', codeOn);
+      uiRefs.codeExecToolCtrl.subEl.textContent = isGemma ? 'Unavailable on Gemma' : 'Run Python in Google sandbox';
+    }
 
     if (uiRefs.driveToolCtrl) {
       uiRefs.driveToolCtrl.input.checked = drvOn;
@@ -867,6 +876,7 @@
       const chips = [];
       if (searchOn) chips.push(h('span', { className: 'zs-rs-badge', textContent: 'Search' }));
       if (urlOn) chips.push(h('span', { className: 'zs-rs-badge', textContent: 'URL' }));
+      if (codeOn) chips.push(h('span', { className: 'zs-rs-badge', textContent: 'Code' }));
       if (drvOn) chips.push(h('span', { className: 'zs-rs-badge', textContent: 'Drive' }));
       uiRefs.runSettingsBadges.replaceChildren(...chips);
     }
@@ -8509,6 +8519,13 @@
       title: 'Allow model to read URLs mentioned in conversation',
       prefKey: 'useUrlContext',
     });
+    const codeExecToolCtrl = makeToolToggle({
+      icon: ICONS.codeExpand,
+      name: 'Code Execution',
+      sub: 'Run Python in Google sandbox',
+      title: 'Allow Gemini to write and execute Python code',
+      prefKey: 'useCodeExecution',
+    });
     const driveGearBtn = h('button', {
       type: 'button',
       className: 'zs-tool-gear',
@@ -8555,7 +8572,7 @@
         h('div', { className: 'zs-settings-divider' }),
         h('div', null,
           h('div', { className: 'zs-field-label' }, h('span', { textContent: 'Tools' })),
-          h('div', { className: 'zs-tool-list' }, searchToolCtrl.row, urlToolCtrl.row, driveToolCtrl.row)
+          h('div', { className: 'zs-tool-list' }, searchToolCtrl.row, urlToolCtrl.row, codeExecToolCtrl.row, driveToolCtrl.row)
         )
       )
     );
@@ -8859,7 +8876,7 @@
     document.body.appendChild(root);
     uiRefs = {
       leftSide, rightSide, titleInput, syncTopTitleUi, modelSelect, thinkLevelSelect,
-      searchToolCtrl, urlToolCtrl, driveToolCtrl, runSettingsCard, runSettingsBadges, syncRunSettingsCollapsed,
+      searchToolCtrl, urlToolCtrl, codeExecToolCtrl, driveToolCtrl, runSettingsCard, runSettingsBadges, syncRunSettingsCollapsed,
       composerBox, attTray, attachBtn, largePasteBtn, syncLargePasteBtn, attachInput,
       chatsListBox, promptsListBox, chatCol, scroller, chatBgLayer, jumpBottomBtn,
       composerTa, sttBtn, snippetsBtn, snippetsPop, syncSnippetsBadgeUi, renderSnippetsPopover, closeSnippetsPop, insertSnippetIntoComposer,

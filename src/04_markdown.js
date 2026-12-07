@@ -1364,6 +1364,198 @@
       if (trimBtn) actions.push(trimBtn);
     }
 
+    const detectRunnableKind = (rawLang, rawCode) => {
+      const l = String(rawLang || '').trim().toLowerCase();
+      if (l === 'html' || l === 'htm' || l === 'xhtml' || l === 'svg') return 'html';
+      if (l === 'css') return 'css';
+      if (l === 'js' || l === 'javascript' || l === 'mjs') return 'js';
+      const st = String(rawCode || '').trimStart();
+      if (!l && (/^<!doctype\s+html/i.test(st) || /^<(html|svg)\b/i.test(st))) return 'html';
+      return '';
+    };
+
+    const runnableKind = detectRunnableKind(lang, trimmed);
+    let runnerWrap = null;
+    let activeRunnerCleanup = null;
+
+    const closeRunner = () => {
+      if (activeRunnerCleanup) {
+        activeRunnerCleanup();
+        activeRunnerCleanup = null;
+      }
+      if (runnerWrap) {
+        runnerWrap.remove();
+        runnerWrap = null;
+      }
+      if (runBtn) runBtn.textContent = 'Run';
+      const mdBody = card.closest?.('.zs-turn-body');
+      mdBody?._zsMdCtrl?.syncWidth?.(false);
+      Z.minimap?.scheduleUpdate?.();
+    };
+
+    const launchRunner = () => {
+      if (!runnableKind) return;
+      if (activeRunnerCleanup) {
+        activeRunnerCleanup();
+        activeRunnerCleanup = null;
+      }
+      if (card.classList.contains('collapsed')) {
+        card.classList.remove('collapsed');
+      }
+      if (runnerWrap) runnerWrap.remove();
+
+      const runId = `zs_run_${Math.random().toString(36).slice(2)}_${Date.now()}`;
+      const consoleBox = h('div', { className: 'zs-runner-console' });
+      const appendConsole = (level, text) => {
+        if (consoleBox.children.length >= 200) return;
+        const cls = level === 'error'
+          ? 'zs-runner-line is-error'
+          : (level === 'warn' ? 'zs-runner-line is-warn' : (level === 'muted' ? 'zs-runner-line is-muted' : 'zs-runner-line'));
+        consoleBox.appendChild(h('div', { className: cls, textContent: String(text ?? '') }));
+        consoleBox.scrollTop = consoleBox.scrollHeight;
+      };
+
+      const isVisual = runnableKind === 'html' || runnableKind === 'css';
+      const iframe = h('iframe', {
+        className: 'zs-runner-frame',
+        sandbox: 'allow-scripts',
+        style: isVisual ? '' : 'display:none;',
+      });
+
+      const bridgeScript = [
+        '<script>',
+        '(function(){',
+        '  var RID = ' + JSON.stringify(runId) + ';',
+        '  function fmt(a){',
+        '    if (typeof a === "string") return a;',
+        '    if (a instanceof Error) return a.stack || a.message || String(a);',
+        '    try { return JSON.stringify(a, null, 2); } catch(_) { return String(a); }',
+        '  }',
+        '  function send(level, args){',
+        '    try {',
+        '      var msg = Array.prototype.slice.call(args).map(fmt).join(" ");',
+        '      window.parent.postMessage({ __aisRunnerId: RID, type: "log", level: level, text: msg }, "*");',
+        '    } catch(_){}',
+        '  }',
+        '  ["log","info","warn","error","dir"].forEach(function(k){',
+        '    var orig = console[k] ? console[k].bind(console) : function(){};',
+        '    console[k] = function(){ send(k === "error" ? "error" : (k === "warn" ? "warn" : "log"), arguments); return orig.apply(console, arguments); };',
+        '  });',
+        '  window.addEventListener("error", function(ev){ send("error", [ev.message || (ev.error && ev.error.message) || "Script error"]); });',
+        '  window.addEventListener("unhandledrejection", function(ev){ send("error", ["Unhandled promise rejection:", ev.reason]); });',
+        '})();',
+        '<\/script>',
+      ].join('\n');
+
+      const codeText = String(card._zsRawCode ?? trimmed).replace(/<\/script>/gi, '<\\/script>');
+      let docHtml = '';
+      if (runnableKind === 'html') {
+        const rawHtml = String(card._zsRawCode ?? trimmed);
+        if (/<head[\s>]/i.test(rawHtml)) {
+          docHtml = rawHtml.replace(/<head([^>]*)>/i, `<head$1>${bridgeScript}`);
+        } else if (/<html[\s>]/i.test(rawHtml)) {
+          docHtml = rawHtml.replace(/<html([^>]*)>/i, `<html$1><head>${bridgeScript}</head>`);
+        } else {
+          docHtml = `<!doctype html><html><head><meta charset="utf-8">${bridgeScript}</head><body>${rawHtml}</body></html>`;
+        }
+      } else if (runnableKind === 'css') {
+        docHtml = `<!doctype html><html><head><meta charset="utf-8">${bridgeScript}<style>${String(card._zsRawCode ?? trimmed)}</style></head><body><div class="preview-box">CSS Preview Loaded</div></body></html>`;
+      } else {
+        docHtml = [
+          '<!doctype html><html><head><meta charset="utf-8">',
+          bridgeScript,
+          '</head><body><script>',
+          '(async function(){',
+          '  try {',
+          codeText,
+          '    window.parent.postMessage({ __aisRunnerId: ' + JSON.stringify(runId) + ', type: "done" }, "*");',
+          '  } catch (err) {',
+          '    console.error(err);',
+          '    window.parent.postMessage({ __aisRunnerId: ' + JSON.stringify(runId) + ', type: "done" }, "*");',
+          '  }',
+          '})();',
+          '<\/script></body></html>',
+        ].join('\n');
+      }
+
+      const blobUrl = URL.createObjectURL(new Blob([docHtml], { type: 'text/html;charset=utf-8' }));
+      let revoked = false;
+      const revokeBlob = () => {
+        if (!revoked) {
+          revoked = true;
+          try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+        }
+      };
+
+      const onMsg = (ev) => {
+        if (!runnerWrap?.isConnected) {
+          closeRunner();
+          return;
+        }
+        const d = ev.data;
+        if (!d || d.__aisRunnerId !== runId) return;
+        if (d.type === 'log') {
+          appendConsole(d.level, d.text);
+        } else if (d.type === 'done' && !isVisual && consoleBox.children.length === 0) {
+          appendConsole('muted', '✓ Executed (no console output)');
+        }
+      };
+      window.addEventListener('message', onMsg);
+      iframe.addEventListener('load', () => {
+        setTimeout(revokeBlob, 250);
+      }, { once: true });
+      iframe.src = blobUrl;
+
+      activeRunnerCleanup = () => {
+        window.removeEventListener('message', onMsg);
+        revokeBlob();
+      };
+
+      runnerWrap = h('div', { className: 'zs-code-runner' },
+        h('div', { className: 'zs-runner-head' },
+          h('span', { className: 'zs-runner-title', textContent: isVisual ? 'Live Preview' : 'JS Console Output' }),
+          h('div', { className: 'zs-runner-acts' },
+            h('button', {
+              type: 'button',
+              className: 'zs-small-btn',
+              textContent: 'Re-run',
+              onClick: (e) => { e.stopPropagation(); launchRunner(); },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'zs-small-btn',
+              textContent: 'Clear',
+              onClick: (e) => { e.stopPropagation(); consoleBox.replaceChildren(); },
+            }),
+            h('button', {
+              type: 'button',
+              className: 'zs-small-btn',
+              textContent: 'Close',
+              onClick: (e) => { e.stopPropagation(); closeRunner(); },
+            })
+          )
+        ),
+        iframe,
+        consoleBox
+      );
+      card.appendChild(runnerWrap);
+      if (runBtn) runBtn.textContent = 'Re-run';
+      const mdBody = card.closest?.('.zs-turn-body');
+      mdBody?._zsMdCtrl?.syncWidth?.(true);
+      Z.minimap?.scheduleUpdate?.();
+    };
+
+    const runBtn = runnableKind ? h('button', {
+      type: 'button',
+      className: 'zs-small-btn zs-run-btn',
+      textContent: 'Run',
+      title: runnableKind === 'js' ? 'Run JavaScript in isolated sandbox' : 'Run live HTML/SVG/CSS preview in sandbox',
+      onClick: (e) => {
+        e.stopPropagation();
+        launchRunner();
+      },
+    }) : null;
+
     const dlBtn = h('button', {
       type: 'button',
       className: 'zs-small-btn',
@@ -1385,6 +1577,7 @@
         setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = 'Copy'; }, 1200);
       },
     });
+    if (runBtn) actions.push(runBtn);
     actions.push(dlBtn, copyBtn);
 
     const head = h('div', {

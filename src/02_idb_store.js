@@ -55,6 +55,7 @@
     runSettingsCollapsed: true,
     useGoogleSearch: false,
     useUrlContext: false,
+    useCodeExecution: false,
     uploadMediaToDrive: false,
     driveUploadPdf: true,
     driveUploadVideo: false,

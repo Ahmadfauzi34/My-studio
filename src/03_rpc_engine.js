@@ -1294,7 +1294,13 @@
                 const args = tc[2] ? readProtoStruct(tc[2]) : {};
                 const queries = Array.isArray(args.queries) ? args.queries.filter(q => typeof q === 'string' && q.trim()) : [];
                 const urls = Array.isArray(args.urls) ? args.urls.filter(u => typeof u === 'string' && u.trim()) : [];
-                out.toolCalls.push({ toolType: Number(tc[0] || 0), queries, urls });
+                const code = typeof args.code === 'string' ? args.code : '';
+                const language = typeof args.language === 'string' ? args.language : 'python';
+                out.toolCalls.push({ toolType: Number(tc[0] || 0), queries, urls, code, language });
+                if (code) {
+                  const langTag = String(language || 'python').toLowerCase();
+                  out.text += `\n\n\`\`\`${langTag}\n${code.replace(/\n$/, '')}\n\`\`\`\n`;
+                }
               }
             }
             if (p[26] !== undefined && p[26] !== null) {
@@ -1311,6 +1317,24 @@
                 if (typeof res.search_suggestions === 'string') {
                   out.searchSuggestions.push(...parseSearchSuggestionHtml(res.search_suggestions));
                 }
+                if (typeof res.output === 'string' && res.output.trim()) {
+                  out.text += `\n\`\`\`text\n${res.output.replace(/\n$/, '')}\n\`\`\`\n`;
+                }
+              }
+            }
+            if (p[8] !== undefined && p[8] !== null) {
+              const ec = unwrapVal(p[8]);
+              if (Array.isArray(ec)) {
+                const ecLang = typeof ec[0] === 'string' ? ec[0].toLowerCase() : 'python';
+                const ecCode = typeof ec[1] === 'string' ? ec[1] : '';
+                if (ecCode) out.text += `\n\n\`\`\`${ecLang}\n${ecCode.replace(/\n$/, '')}\n\`\`\`\n`;
+              }
+            }
+            if (p[9] !== undefined && p[9] !== null) {
+              const cr = unwrapVal(p[9]);
+              if (Array.isArray(cr)) {
+                const crOut = typeof cr[1] === 'string' ? cr[1] : '';
+                if (crOut.trim()) out.text += `\n\`\`\`text\n${crOut.replace(/\n$/, '')}\n\`\`\`\n`;
               }
             }
             if (p[0] !== null || typeof p[1] !== 'string') continue;
@@ -2171,6 +2195,7 @@
       const isGemma = /^models\/gemma/i.test(String(usedModelId || ''));
       const runPrefs = Z.db.store.prefs;
       const tools = [];
+      if (!isGemma && runPrefs.useCodeExecution) tools.push([null, null, []]);
       if (!isGemma && runPrefs.useGoogleSearch) tools.push([null, null, null, []]);
       if (runPrefs.useUrlContext) tools.push([null, null, null, null, null, null, null, []]);
       let reqCtx = null;
@@ -2307,6 +2332,9 @@
                   if (tc.queries?.length) {
                     mergeUniqueStrings(gnd.queries, tc.queries);
                     gnd.liveStatus = 'Searching Google...';
+                  }
+                  if (tc.code) {
+                    gnd.liveStatus = 'Executing code...';
                   }
                 }
               }
